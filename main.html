@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MediTrack - Personal Health Record</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/9.23.0/firebase-app-compat.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/9.23.0/firebase-database-compat.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/9.23.0/firebase-auth-compat.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Authentication Form -->
+    <div id="authContainer" class="container">
+        <div class="auth-form">
+            <h2 style="text-align: center; margin-bottom: 30px; color: #4a5568;">🏥 MediTrack Login</h2>
+            <form id="authForm">
+                <div class="form-group">
+                    <label>Username</label>
+                    <input type="text" id="authUsername" required minlength="3" maxlength="20" 
+                           pattern="[a-zA-Z0-9_]+" title="Username can only contain letters, numbers, and underscores">
+                    <div class="username-hint">Username must be 3-20 characters (letters, numbers, underscore only)</div>
+                </div>
+                <div class="form-group">
+                    <label>Password</label>
+                    <input type="password" id="authPassword" required minlength="6">
+                    <div class="username-hint">Password must be at least 6 characters</div>
+                </div>
+                <button type="submit" id="authSubmit" style="width: 100%;">Login</button>
+            </form>
+            <div class="auth-toggle" onclick="toggleAuthMode()">
+                <span id="authToggleText">Don't have an account? Sign up</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Application -->
+    <div id="appContainer" class="container hidden">
+        <header>
+            <div class="header-content">
+                <h1>🏥 MediTrack</h1>
+                <div class="user-info">
+                    <span id="userEmail">👤 Loading...</span>
+                    <span class="api-status" id="firebaseStatus">Connecting...</span>
+                    <button class="btn-secondary" onclick="signOut()">Logout</button>
+                </div>
+            </div>
+        </header>
+
+        <div class="main-content">
+            <!-- Vital Signs Card -->
+            <div class="card">
+                <h2>📊 Record Vital Signs</h2>
+                <form id="vitalForm">
+                    <div class="form-group">
+                        <label>Blood Pressure (mmHg)</label>
+                        <div style="display: flex; gap: 10px;">
+                            <input type="number" id="systolic" placeholder="Systolic" min="60" max="250">
+                            <input type="number" id="diastolic" placeholder="Diastolic" min="40" max="150">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Heart Rate (bpm)</label>
+                        <input type="number" id="heartRate" placeholder="Enter heart rate" min="30" max="220">
+                    </div>
+                    <div class="form-group">
+                        <label>Temperature (°F)</label>
+                        <input type="number" id="temperature" placeholder="Enter temperature" min="95" max="110" step="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label>Weight (lbs)</label>
+                        <input type="number" id="weight" placeholder="Enter weight" min="50" max="500" step="0.1">
+                    </div>
+                    <button type="submit" id="vitalsSubmitBtn">
+                        <span class="btn-text">Record Vitals</span>
+                        <span class="loading hidden"></span>
+                    </button>
+                </form>
+
+                <div class="vital-signs" id="currentVitals">
+                    <div class="vital-card">
+                        <div class="vital-value">--/--</div>
+                        <div class="vital-label">Blood Pressure</div>
+                    </div>
+                    <div class="vital-card">
+                        <div class="vital-value">--</div>
+                        <div class="vital-label">Heart Rate</div>
+                    </div>
+                    <div class="vital-card">
+                        <div class="vital-value">--</div>
+                        <div class="vital-label">Temperature</div>
+                    </div>
+                    <div class="vital-card">
+                        <div class="vital-value">--</div>
+                        <div class="vital-label">Weight</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Medical Records Card -->
+            <div class="card">
+                <h2>📋 Add Medical Record</h2>
+                <form id="recordForm">
+                    <div class="form-group">
+                        <label>Record Type</label>
+                        <select id="recordType">
+                            <option value="appointment">Doctor Appointment</option>
+                            <option value="medication">Medication</option>
+                            <option value="lab">Lab Results</option>
+                            <option value="symptom">Symptoms</option>
+                            <option value="allergy">Allergy</option>
+                            <option value="vaccination">Vaccination</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Title</label>
+                        <input type="text" id="recordTitle" placeholder="Enter record title" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Description</label>
+                        <textarea id="recordDescription" rows="3" placeholder="Enter details..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Date</label>
+                        <input type="date" id="recordDate" required>
+                    </div>
+                    <button type="submit" id="recordSubmitBtn">
+                        <span class="btn-text">Add Record</span>
+                        <span class="loading hidden"></span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Chart Section -->
+        <div class="card chart-container">
+            <h2>📈 Health Trends</h2>
+            <canvas id="healthChart"></canvas>
+        </div>
+
+        <!-- Records List -->
+        <div class="card">
+            <h2>📝 Recent Medical Records</h2>
+            <div class="records-list" id="recordsList">
+                <div style="text-align: center; color: #718096; padding: 20px;">
+                    <div class="loading" style="margin: 0 auto 10px;"></div>
+                    Loading records...
+                </div>
+            </div>
+            
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-number" id="totalRecords">0</div>
+                    <div>Total Records</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="totalMedications">0</div>
+                    <div>Active Medications</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="lastCheckup">--</div>
+                    <div>Days Since Last Checkup</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Record Details -->
+    <div id="recordModal" class="modal">
+        <div class="modal-content">
+            <span class="close">&times;</span>
+            <h2>📋 Record Details</h2>
+            <div id="modalContent"></div>
+        </div>
+    </div>
+
+    <script>
+        // Firebase Configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyB6Zj2oTh7eZBTPT4CD8kHjRl8jYas2gwY",
+            authDomain: "medtrack-fbd08.firebaseapp.com",
+            databaseURL: "https://medtrack-fbd08-default-rtdb.firebaseio.com",
+            projectId: "medtrack-fbd08",
+            storageBucket: "medtrack-fbd08.appspot.com",
+            messagingSenderId: "1000433443758",
+            appId: "1:1000433443758:web:5594d55e446ef4d0a7de3fa7de3f"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const database = firebase.database();
+
+        // Global variables
+        let currentUser = null;
+        let currentUsername = null;
+        let healthChart = null;
+        let isSignUp = false;
+        let recordsRef = null;
+        let vitalsRef = null;
+
+        // Username-to-email conversion functions
+        function usernameToEmail(username) {
+            return `${username.toLowerCase()}@meditrack.local`;
+        }
+
+        function emailToUsername(email) {
+            return email.replace('@meditrack.local', '');
+        }
+
+        function validateUsername(username) {
+            const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+            return usernameRegex.test(username);
+        }
+
+        // Check if username is already taken
+        async function isUsernameAvailable(username) {
+            const snapshot = await database.ref(`usersByUsername/${username.toLowerCase()}`).once('value');
+            return !snapshot.exists();
+        }
+
+        // Realtime Database API with username-based structure
+        const FirebaseMediTrackAPI = {
+            async saveRecord(username, record) {
+                const recordWithId = {
+                    ...record,
+                    id: database.ref().child('records').push().key,
+                    timestamp: firebase.database.ServerValue.TIMESTAMP,
+                    username: username
+                };
+                await database.ref(`records_by_user/${username.toLowerCase()}/${recordWithId.id}`).set(recordWithId);
+                return recordWithId.id;
+            },
+
+            async saveVitals(username, vitals) {
+                const vitalWithId = {
+                    ...vitals,
+                    id: database.ref().child('vitals').push().key,
+                    timestamp: firebase.database.ServerValue.TIMESTAMP,
+                    username: username
+                };
+                await database.ref(`vitals_by_user/${username.toLowerCase()}/${vitalWithId.id}`).set(vitalWithId);
+                return vitalWithId.id;
+            },
+
+            async deleteRecord(username, recordId) {
+                await database.ref(`records_by_user/${username.toLowerCase()}/${recordId}`).remove();
+            },
+
+            async createUserProfile(username, uid) {
+                const userProfile = {
+                    username: username,
+                    uid: uid,
+                    email: usernameToEmail(username),
+                    createdAt: firebase.database.ServerValue.TIMESTAMP
+                };
+                
+                // Store user profile with username as key
+                await database.ref(`users/${username.toLowerCase()}`).set(userProfile);
+                // Also maintain a lookup table for UID to username mapping
+                await database.ref(`usersByUID/${uid}`).set({ username: username });
+                // And username to UID mapping
+                await database.ref(`usersByUsername/${username.toLowerCase()}`).set({ uid: uid });
+            },
+
+            setupRealtimeListeners(username) {
+                const usernameKey = username.toLowerCase();
+                
+                // Records listener
+                recordsRef = database.ref(`records_by_user/${usernameKey}`);
+                recordsRef.on('value', (snapshot) => {
+                    const records = [];
+                    snapshot.forEach((childSnapshot) => {
+                        records.push({
+                            id: childSnapshot.key,
+                            ...childSnapshot.val()
+                        });
+                    });
+                    displayRecords(records.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
+                    updateStats(records);
+                });
+
+                // Vitals listener
+                vitalsRef = database.ref(`vitals_by_user/${usernameKey}`);
+                vitalsRef.on('value', (snapshot) => {
+                    const vitals = [];
+                    snapshot.forEach((childSnapshot) => {
+                        vitals.push({
+                            id: childSnapshot.key,
+                            ...childSnapshot.val()
+                        });
+                    });
+                    updateCurrentVitals(vitals.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
+                    initChart(vitals);
+                });
+            },
+
+            cleanupListeners() {
+                if (recordsRef) recordsRef.off();
+                if (vitalsRef) vitalsRef.off();
+                recordsRef = null;
+                vitalsRef = null;
+            }
+        };
+
+        // Authentication state observer
+        auth.onAuthStateChanged(async (user) => {
+            if (user) {
+                currentUser = user;
+                currentUsername = emailToUsername(user.email);
+                
+                document.getElementById('authContainer').classList.add('hidden');
+                document.getElementById('appContainer').classList.remove('hidden');
+                document.getElementById('userEmail').textContent = `👤 ${currentUsername}`;
+                document.getElementById('firebaseStatus').textContent = 'Connected';
+                document.getElementById('firebaseStatus').className = 'api-status api-connected';
+                
+                initializeApp();
+            } else {
+                currentUser = null;
+                currentUsername = null;
+                FirebaseMediTrackAPI.cleanupListeners();
+                
+                document.getElementById('authContainer').classList.remove('hidden');
+                document.getElementById('appContainer').classList.add('hidden');
+            }
+        });
+
+        // Authentication functions
+        function toggleAuthMode() {
+            isSignUp = !isSignUp;
+            const submitBtn = document.getElementById('authSubmit');
+            const toggleText = document.getElementById('authToggleText');
+            
+            if (isSignUp) {
+                submitBtn.textContent = 'Sign Up';
+                toggleText.textContent = 'Already have an account? Login';
+            } else {
+                submitBtn.textContent = 'Login';
+                toggleText.textContent = "Don't have an account? Sign up";
+            }
+        }
+
+        document.getElementById('authForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('authUsername').value.trim();
+            const password = document.getElementById('authPassword').value;
+            const submitBtn = document.getElementById('authSubmit');
+            
+            if (!validateUsername(username)) {
+                showNotification('Username must be 3-20 characters and contain only letters, numbers, and underscores', 'error');
+                return;
+            }
+            
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Processing...';
+
+            try {
+                const email = usernameToEmail(username);
+                
+                if (isSignUp) {
+                    // Check if username is available
+                    const available = await isUsernameAvailable(username);
+                    if (!available) {
+                        throw new Error('Username is already taken');
+                    }
+                    
+                    const userCredential = await auth.createUserWithEmailAndPassword(email, password);
+                    // Create user profile in database with username as key
+                    await FirebaseMediTrackAPI.createUserProfile(username, userCredential.user.uid);
+                    showNotification('Account created successfully!', 'success');
+                } else {
+                    await auth.signInWithEmailAndPassword(email, password);
+                    showNotification('Logged in successfully!', 'success');
+                }
+            } catch (error) {
+                console.error('Auth error:', error);
+                let errorMessage = error.message;
+                
+                if (errorMessage.includes('user-not-found') || errorMessage.includes('wrong-password')) {
+                    errorMessage = 'Invalid username or password';
+                } else if (errorMessage.includes('email-already-in-use')) {
+                    errorMessage = 'Username is already taken';
+                } else if (errorMessage.includes('weak-password')) {
+                    errorMessage = 'Password should be at least 6 characters';
+                } else if (errorMessage === 'Username is already taken') {
+                    // Custom error from our check
+                    errorMessage = 'Username is already taken';
+                }
+                
+                showNotification(errorMessage, 'error');
+                submitBtn.disabled = false;
+                submitBtn.textContent = isSignUp ? 'Sign Up' : 'Login';
+            }
+        });
+
+        async function signOut() {
+            try {
+                await auth.signOut();
+                showNotification('Logged out successfully', 'success');
+            } catch (error) {
+                showNotification('Error signing out', 'error');
+            }
+        }
+
+        // Form handlers
+        document.getElementById('recordForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            if (!currentUser) {
+                showNotification('Please login first', 'error');
+                return;
+            }
+            
+            const submitBtn = document.getElementById('recordSubmitBtn');
+            const btnText = submitBtn.querySelector('.btn-text');
+            const loading = submitBtn.querySelector('.loading');
+            
+            submitBtn.disabled = true;
+            btnText.classList.add('hidden');
+            loading.classList.remove('hidden');
+            
+            const record = {
+                type: document.getElementById('recordType').value,
+                title: document.getElementById('recordTitle').value,
+                description: document.getElementById('recordDescription').value,
+                date: document.getElementById('recordDate').value
+            };
+            
+            try {
+                await FirebaseMediTrackAPI.saveRecord(currentUsername, record);
+                e.target.reset();
+                document.getElementById('recordDate').valueAsDate = new Date();
+                showNotification('Record saved successfully', 'success');
+            } catch (error) {
+                console.error('Error saving record:', error);
+                showNotification('Error saving record: ' + error.message, 'error');
+            } finally {
+                submitBtn.disabled = false;
+                btnText.classList.remove('hidden');
+                loading.classList.add('hidden');
+            }
+        });
+
+        document.getElementById('vitalForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            if (!currentUser) {
+                showNotification('Please login first', 'error');
+                return;
+            }
+            
+            const submitBtn = document.getElementById('vitalsSubmitBtn');
+            const btnText = submitBtn.querySelector('.btn-text');
+            const loading = submitBtn.querySelector('.loading');
+            
+            submitBtn.disabled = true;
+            btnText.classList.add('hidden');
+            loading.classList.remove('hidden');
+            
+            const vitalsData = {
+                systolic: parseInt(document.getElementById('systolic').value) || null,
+                diastolic: parseInt(document.getElementById('diastolic').value) || null,
+                heartRate: parseInt(document.getElementById('heartRate').value) || null,
+                temperature: parseFloat(document.getElementById('temperature').value) || null,
+                weight: parseFloat(document.getElementById('weight').value) || null
+            };
+            
+            // Only save if at least one vital sign is provided
+            if (Object.values(vitalsData).some(value => value !== null)) {
+                try {
+                    await FirebaseMediTrackAPI.saveVitals(currentUsername, vitalsData);
+                    e.target.reset();
+                    showNotification('Vitals saved successfully', 'success');
+                } catch (error) {
+                    console.error('Error saving vitals:', error);
+                    showNotification('Error saving vitals: ' + error.message, 'error');
+                }
+            } else {
+                showNotification('Please enter at least one vital sign', 'error');
+            }
+            
+            submitBtn.disabled = false;
+            btnText.classList.remove('hidden');
+            loading.classList.add('hidden');
+        });
+
+        // Display functions
+        function displayRecords(records) {
+            const recordsList = document.getElementById('recordsList');
+            
+            if (records.length === 0) {
+                recordsList.innerHTML = `
+                    <div style="text-align: center; color: #718096; padding: 40px;">
+                        <div style="font-size: 3rem; margin-bottom: 15px;">📝</div>
+                        <h3>No records yet</h3>
+                        <p>Start by adding your first medical record!</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            recordsList.innerHTML = records.map(record => `
+                <div class="record-item" onclick="openRecordModal('${record.id}', ${JSON.stringify(record).replace(/"/g, '&quot;')})">
+                    <div class="record-header">
+                        <span class="record-type">${record.type}</span>
+                        <span class="record-date">${record.date}</span>
+                        <button class="delete-btn" onclick="deleteRecord(event, '${record.id}')" title="Delete record">×</button>
+                    </div>
+                    <h4 style="margin: 8px 0; color: #2d3748;">${record.title}</h4>
+                    <p style="color: #4a5568; line-height: 1.4;">${record.description || 'No description'}</p>
+                </div>
+            `).join('');
+        }
+
+        function updateCurrentVitals(vitals) {
+            const vitalCards = document.querySelectorAll('.vital-card .vital-value');
+            
+            if (vitals.length > 0) {
+                const latest = vitals[0];
+                vitalCards[0].textContent = latest.systolic && latest.diastolic ? 
+                    `${latest.systolic}/${latest.diastolic}` : '--/--';
+                vitalCards[1].textContent = latest.heartRate || '--';
+                vitalCards[2].textContent = latest.temperature || '--';
+                vitalCards[3].textContent = latest.weight || '--';
+            } else {
+                vitalCards.forEach(card => card.textContent = '--');
+            }
+        }
+
+        function updateStats(records) {
+            document.getElementById('totalRecords').textContent = records.length;
+            
+            const medications = records.filter(r => r.type === 'medication').length;
+            document.getElementById('totalMedications').textContent = medications;
+            
+            const appointments = records.filter(r => r.type === 'appointment').sort((a, b) => new Date(b.date) - new Date(a.date));
+            if (appointments.length > 0) {
+                const daysSince = Math.floor((new Date() - new Date(appointments[0].date)) / (1000 * 60 * 60 * 24));
+                document.getElementById('lastCheckup').textContent = daysSince;
+            } else {
+                document.getElementById('lastCheckup').textContent = '--';
+            }
+        }
+
+        function initChart(vitals) {
+            const ctx = document.getElementById('healthChart').getContext('2d');
+            
+            if (healthChart) {
+                healthChart.destroy();
+            }
+            
+            const last7Days = vitals.slice(0, 7).reverse();
+            const dates = last7Days.map(v => {
+                if (v.timestamp) {
+                    return new Date(v.timestamp).toLocaleDateString();
+                }
+                return 'Recent';
+            });
+            
+            healthChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: dates,
+                    datasets: [
+                        {
+                            label: 'Systolic BP',
+                            data: last7Days.map(v => v.systolic),
+                            borderColor: '#667eea',
+                            backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                            tension: 0.4
+                        },
+                        {
+                            label: 'Heart Rate',
+                            data: last7Days.map(v => v.heartRate),
+                            borderColor: '#f093fb',
+                            backgroundColor: 'rgba(240, 147, 251, 0.1)',
+                            tension: 0.4
+                        },
+                        {
+                            label: 'Weight',
+                            data: last7Days.map(v => v.weight),
+                            borderColor: '#4facfe',
+                            backgroundColor: 'rgba(79, 172, 254, 0.1)',
+                            tension: 0.4,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            title: { display: true, text: 'BP & Heart Rate' }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: { display: true, text: 'Weight (lbs)' },
+                            grid: { drawOnChartArea: false }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: true, position: 'top' }
+                    }
+                }
+            });
+        }
+
+        // Modal functions
+        function openRecordModal(recordId, recordData) {
+            const record = typeof recordData === 'string' ? JSON.parse(recordData) : recordData;
+            const modal = document.getElementById('recordModal');
+            const modalContent = document.getElementById('modalContent');
+            
+            modalContent.innerHTML = `
+                <div style="margin-bottom: 15px;">
+                    <span class="record-type">${record.type}</span>
+                    <span style="float: right; color: #718096;">${record.date}</span>
+                </div>
+                <h3 style="margin-bottom: 15px; color: #2d3748;">${record.title}</h3>
+                <div style="line-height: 1.6; color: #4a5568;">${record.description || 'No description provided'}</div>
+                ${record.timestamp ? `
+                    <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #e2e8f0; color: #718096; font-size: 0.9rem;">
+                        Added: ${new Date(record.timestamp).toLocaleString()}
+                    </div>
+                ` : ''}
+            `;
+            
+            modal.style.display = 'block';
+        }
+
+        async function deleteRecord(event, recordId) {
+            event.stopPropagation();
+            
+            if (!confirm('Are you sure you want to delete this record?')) {
+                return;
+            }
+            
+            try {
+                await FirebaseMediTrackAPI.deleteRecord(currentUsername, recordId);
+                showNotification('Record deleted successfully', 'success');
+            } catch (error) {
+                console.error('Error deleting record:', error);
+                showNotification('Error deleting record: ' + error.message, 'error');
+            }
+        }
+
+        // Modal event listeners
+        document.querySelector('.close').onclick = function() {
+            document.getElementById('recordModal').style.display = 'none';
+        }
+
+        window.onclick = function(event) {
+            const modal = document.getElementById('recordModal');
+            if (event.target === modal) {
+                modal.style.display = 'none';
+            }
+        }
+
+        // Notification system
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            const bgColor = type === 'success' ? '#48bb78' : type === 'error' ? '#f56565' : '#667eea';
+            
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                background: ${bgColor};
+                color: white;
+                padding: 15px 20px;
+                border-radius: 10px;
+                z-index: 10000;
+                animation: slideIn 0.3s ease;
+                max-width: 300px;
+                box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            `;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.style.animation = 'slideOut 0.3s ease';
+                setTimeout(() => notification.remove(), 300);
+            }, 4000);
+        }
+
+        // Initialize the application
+        async function initializeApp() {
+            try {
+                document.getElementById('recordDate').valueAsDate = new Date();
+                FirebaseMediTrackAPI.setupRealtimeListeners(currentUsername);
+                showNotification(`Welcome back, ${currentUsername}!`, 'success');
+            } catch (error) {
+                console.error('Error initializing app:', error);
+                showNotification('Error loading data: ' + error.message, 'error');
+            }
+        }
+
+        // Connection status
+        window.addEventListener('online', () => {
+            document.getElementById('firebaseStatus').textContent = 'Connected';
+            document.getElementById('firebaseStatus').className = 'api-status api-connected';
+        });
+
+        window.addEventListener('offline', () => {
+            document.getElementById('firebaseStatus').textContent = 'Offline';
+            document.getElementById('firebaseStatus').className = 'api-status api-disconnected';
+        });
+
+        // Input validation
+        document.getElementById('authUsername').addEventListener('input', function() {
+            const username = this.value;
+            const isValid = validateUsername(username);
+            
+            if (username.length > 0) {
+                this.style.borderColor = isValid ? '#48bb78' : '#f56565';
+            } else {
+                this.style.borderColor = '#e2e8f0';
+            }
+        });
+
+        document.getElementById('authPassword').addEventListener('input', function() {
+            const password = this.value;
+            const isValid = password.length >= 6;
+            
+            if (password.length > 0) {
+                this.style.borderColor = isValid ? '#48bb78' : '#f56565';
+            } else {
+                this.style.borderColor = '#e2e8f0';
+            }
+        });
+
+        // Add CSS animations
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes slideIn {
+                from { transform: translateX(100%); opacity: 0; }
+                to { transform: translateX(0); opacity: 1; }
+            }
+            @keyframes slideOut {
+                from { transform: translateX(0); opacity: 1; }
+                to { transform: translateX(100%); opacity: 0; }
+            }
+        `;
+        document.head.appendChild(style);
+    </script>
+</body>
+</html>
